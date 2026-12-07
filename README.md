@@ -91,7 +91,7 @@ Safari → Partager → « Sur l'écran d'accueil ». Mises à jour automatiques
 ```
 npm install
 npm run dev
-npm test        # 81 tests, dont les chansons au micro avec les échantillons
+npm test        # 108 tests, dont les chansons au micro avec les échantillons
 npm run build
 ```
 
