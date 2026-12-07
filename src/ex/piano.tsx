@@ -6,7 +6,7 @@ import { useListener, usesMic } from '../core/listen';
 import { Keyboard } from '../ui/Keyboard';
 import { Staff, StaffItem } from '../ui/Staff';
 import { Ev, cPositionFinger, colorOf, isBlack, nameOf, parseTune, pcOf, withFingers } from '../core/music';
-import { playNote, playTune, stopAll } from '../core/sound';
+import { playChords, playNote, playTune, stopAll } from '../core/sound';
 import { CHORDS, chordFingers, chordName } from '../content/steps';
 import { Song, songById } from '../content/songs';
 
@@ -222,7 +222,7 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
   useEffect(() => {
     if (!end) return;
     // Déchiffrer : la récompense, c'est d'entendre la chanson qu'on vient de découvrir.
-    const reveal = help === 'read' && g.tune ? playTune(g.tune, g.bpm, { left: g.leftTune }) : 0;
+    const reveal = help === 'read' && g.tune ? playTune(g.tune, g.bpm, { left: g.leftTune, meter: g.beats }) : 0;
     if (mic) {
       setFb({ ok: true, msg: reveal ? `${praise()} Écoute la chanson que tu as découverte 🎁` : praise() });
       const t = setTimeout(() => finish(mistakes, g.steps.length), reveal ? reveal * 1000 + 600 : 1100);
@@ -264,12 +264,12 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
     stopAll();
     if (g.tune) {
       setDemo(0);
-      const dur = playTune(g.tune, g.bpm, { left: g.leftTune, onNote: (k) => setDemo(k) });
+      const dur = playTune(g.tune, g.bpm, { left: g.leftTune, meter: g.beats, onNote: (k) => setDemo(k) });
       playing.current = window.setTimeout(() => setDemo(null), dur * 1000 + 300);
     } else {
-      // Suite d'accords : l'un après l'autre.
-      g.steps.forEach((s, k) => window.setTimeout(() => (setDemo(k), playNote(s.notes, 1.1)), k * 1300));
-      playing.current = window.setTimeout(() => setDemo(null), g.steps.length * 1300 + 300);
+      // Suite d'accords : l'un après l'autre (« Stop » les coupe tous).
+      const dur = playChords(g.steps.map((s) => s.notes), 1.3, (k) => setDemo(k));
+      playing.current = window.setTimeout(() => setDemo(null), dur * 1000 + 300);
     }
   };
   const stopDemo = () => {

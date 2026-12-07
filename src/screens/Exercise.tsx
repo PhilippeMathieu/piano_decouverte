@@ -10,7 +10,7 @@ import { Beats, Contour, Contrast, Find, Finger, Groups, HighLow, Mood, Name, Re
 import { Echo, Improv } from '../ex/create';
 import { Rhythm, RhythmEar } from '../ex/rhythm';
 import { Chord, Guided, Play } from '../ex/piano';
-import { audio, stopAll } from '../core/sound';
+import { audio, stopAll, useSoundsReady, whenReady } from '../core/sound';
 import { useMicRelease } from '../core/listen/mic';
 import { useWakeLock } from '../ui/wakeLock';
 import { hush } from '../core/speak';
@@ -64,12 +64,21 @@ export function ExerciseView({ id }: { id: string }) {
     },
     []
   );
+  const ready = useSoundsReady();
+  const [waiting, setWaiting] = useState(false);
   if (!ex) return <Missing />;
   const step = STEPS.find((s) => s.id === ex.step)!;
   const isPerf = !ex.goal;
 
-  const start = () => {
+  const start = async () => {
     audio();
+    // Premier lancement : on attend le vrai piano plutôt que de faire entendre le son de secours.
+    if (!ready) {
+      setWaiting(true);
+      await whenReady(8000);
+      setWaiting(false);
+    }
+    stopAll();
     setResults([]);
     setOutcome(null);
     memo.current = {};
@@ -77,6 +86,7 @@ export function ExerciseView({ id }: { id: string }) {
     setPhase('run');
   };
   const end = (raw: number, detail: string) => {
+    stopAll();
     const stars = finalStars(ex, raw);
     const r = recordResult(ex, stars);
     setOutcome({ stars, sticker: r.sticker ?? r.bonus, detail });
@@ -133,8 +143,8 @@ export function ExerciseView({ id }: { id: string }) {
               <p class="hint">{settings.listen === 'micro' ? 'L’appli entend les notes et avance toute seule.' : 'Quelqu’un dit à chaque fois si c’est réussi.'}</p>
             </div>
           ) : null}
-          <button class="btn go big" onClick={start}>
-            C’est parti !
+          <button class="btn go big" onClick={start} disabled={waiting}>
+            {waiting ? '🎹 Les sons arrivent…' : 'C’est parti !'}
           </button>
         </div>
       ) : null}

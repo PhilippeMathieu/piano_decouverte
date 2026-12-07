@@ -8,7 +8,7 @@ import { Hand } from '../ui/Hand';
 import { RhythmLine } from '../ui/RhythmLine';
 import { NAMES, NATURAL_PC, colorOf, isBlack, nameOf, pcOf } from '../core/music';
 import { parseRhythm } from '../core/rhythm';
-import { audio, drum, now, playChords, playMood, playNote, playRow, playTune } from '../core/sound';
+import { audio, drum, now, playChords, playMood, playNote, playRow, playTune, stopAll } from '../core/sound';
 import { piano as pianoAt } from '../core/audio/engine';
 import { SONGS } from '../content/songs';
 import { CHORDS, chordName } from '../content/steps';
@@ -230,7 +230,7 @@ export function WhichSong({ act, memo, done }: QProps<A<'whichsong'>>) {
     const n = song.phrases[0];
     let k = 0;
     const head = song.tune.filter((e) => (e.notes.length ? k++ < n : k < n));
-    playTune(head, song.bpm);
+    playTune(head, song.bpm, { meter: song.beats });
   };
   return (
     <>
@@ -393,6 +393,7 @@ const littleTune = () => {
 
 /** Valse (basse, puis 2 accords) ou marche (basse, accord, basse, accord) : 3 mesures. */
 function playMeter(waltz: boolean, root: number) {
+  stopAll();
   audio();
   const b = 60 / 132;
   const t0 = now() + 0.1;

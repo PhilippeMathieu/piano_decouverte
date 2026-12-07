@@ -11,12 +11,15 @@ import { RhythmLine } from '../ui/RhythmLine';
 import { Mascot } from '../ui/Mascot';
 import { Missing } from './Exercise';
 import { parseRhythm } from '../core/rhythm';
-import { playChords, playMood, playNote, playRow, playTune, stopAll } from '../core/sound';
+import { audio, playChords, playMood, playNote, playRow, playTune, stopAll, whenReady } from '../core/sound';
 import { songById } from '../content/songs';
 import { playRhythm } from '../ex/rhythm';
 import { hush } from '../core/speak';
 
-function doPlay(p: Play) {
+async function doPlay(p: Play) {
+  // Débloque le son dans le geste, puis attend le vrai piano s'il n'est pas encore chargé.
+  audio();
+  await whenReady(5000);
   stopAll();
   if ('notes' in p) {
     const gap = p.gap ?? 0.6;
@@ -27,7 +30,7 @@ function doPlay(p: Play) {
   else if ('mood' in p) playMood(60, p.mood === 'triste');
   else {
     const s = songById(p.song);
-    playTune(s.tune, s.bpm, { left: s.left });
+    playTune(s.tune, s.bpm, { left: s.left, meter: s.beats });
   }
 }
 
@@ -57,7 +60,7 @@ function SlideView({ s }: { s: Slide }) {
       {s.play ? (
         <div class="slide-plays">
           {s.play.map((p, i) => (
-            <button key={i} class="btn" onClick={() => doPlay(p)}>
+            <button key={i} class="btn" onClick={() => void doPlay(p)}>
               ▶ {p.label ?? 'Écoute'}
             </button>
           ))}

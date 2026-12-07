@@ -109,6 +109,7 @@ export function Echo({ act, done }: QProps<A<'echo'>>) {
 
 /** Batterie douce (grosse caisse et charleston) pendant `seconds` secondes. */
 function playDrums(seconds: number, bpm = 100) {
+  stopAll();
   audio();
   const b = 60 / bpm;
   const t0 = now() + 0.1;

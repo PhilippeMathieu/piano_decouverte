@@ -25,6 +25,7 @@ function groove(t0: number, b: number, beats: number, meter: number) {
 
 /** Joue un rythme (avec le tic-tac, ou la batterie) ; renvoie l'instant du premier temps. */
 export function playRhythm(beats: Beat[], bpm: number, opts: { countIn?: boolean; ticks?: boolean; hits?: boolean; meter?: number; groove?: boolean } = {}) {
+  stopAll();
   const ctx = audio();
   const b = 60 / bpm;
   const meter = opts.meter ?? 4;
@@ -35,7 +36,7 @@ export function playRhythm(beats: Beat[], bpm: number, opts: { countIn?: boolean
   const len = total(beats);
   if (opts.groove) groove(t0, b, len, meter);
   else if (opts.ticks !== false) for (let i = 0; i < len; i++) tick(t0 + i * b, i % meter === 0);
-  if (opts.hits !== false) for (const o of onsets(beats)) hit(t0 + o * b);
+  if (opts.hits !== false) for (const o of onsets(beats)) hit(t0 + o * b, 72, o % meter === 0);
   void ctx;
   return { start, t0, beat: b, end: t0 + len * b };
 }

@@ -32,7 +32,8 @@ const bass_ = new Map<number, Sample>();
 const drums_ = new Map<DrumSample, Sample>();
 let loading: Promise<void> | null = null;
 let noise: AudioBuffer | null = null;
-const live = new Set<GainNode>();
+/** Ce qui sonne ou va sonner : le volume et les sources, pour pouvoir tout couper. */
+const live = new Map<GainNode, AudioScheduledSourceNode[]>();
 
 export type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 let loadState: LoadState = 'idle';
@@ -70,8 +71,8 @@ function roomImpulse(a: AudioContext, seconds = 1.9): AudioBuffer {
   return ir;
 }
 
-/** À appeler depuis un geste utilisateur (tap) : iOS n'autorise le son qu'après. */
-export function audio(): AudioContext {
+/** Construit le moteur (contexte suspendu tant qu'aucun geste ne l'a débloqué). */
+function build(): AudioContext {
   if (!ctx) {
     // iOS : joue même si le bouton silencieux est activé.
     const nav = navigator as Navigator & { audioSession?: { type: string } };
@@ -82,7 +83,6 @@ export function audio(): AudioContext {
     }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     ctx = new AC();
-    wake();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.knee.value = 8;
@@ -116,10 +116,46 @@ export function audio(): AudioContext {
     bassBus = bus(0.9, 0.08);
     drumBus = bus(0.42, 0.18);
   }
-  if (loadState === 'idle' || loadState === 'error') void loadSamples();
-  if (ctx.state !== 'running') void ctx.resume();
   return ctx;
 }
+
+/** À appeler depuis un geste utilisateur (tap) : iOS n'autorise le son qu'après. */
+export function audio(): AudioContext {
+  const c = build();
+  wake();
+  if (loadState === 'idle' || loadState === 'error') void loadSamples();
+  if (c.state !== 'running') void c.resume();
+  return c;
+}
+
+/**
+ * Charge les sons dès l'ouverture de l'appli, sans attendre le premier son : sinon les premières notes
+ * sortent de la synthèse de secours (un son d'orgue électronique) puis changent de timbre en cours de route.
+ */
+export function preload() {
+  try {
+    build();
+  } catch {
+    return;
+  }
+  if (loadState === 'idle' || loadState === 'error') void loadSamples();
+}
+
+/** Attend que les sons soient chargés (au plus maxMs) ; vrai s'ils le sont. */
+export function whenReady(maxMs = 8000): Promise<boolean> {
+  if (loadState === 'ready') return Promise.resolve(true);
+  return new Promise((done) => {
+    const t = setTimeout(() => (off(), done(loadState === 'ready')), maxMs);
+    const off = onLoadState((st) => {
+      if (st === 'ready' || st === 'error') {
+        clearTimeout(t);
+        queueMicrotask(() => off());
+        done(st === 'ready');
+      }
+    });
+  });
+}
+export const soundsReady = () => loadState === 'ready';
 export const now = () => (ctx ? ctx.currentTime : 0);
 
 /**
@@ -180,20 +216,20 @@ function loadSamples(): Promise<void> {
       .filter((l) => !piano_.has(midi + l))
       .map(async (l) => piano_.set(midi + l, await fetchSample(`${base}piano/${name}-${l}.mp3`)))
   );
-  loading = Promise.all(pianoJobs)
+  const drumJobs = DRUMS.filter((d) => !drums_.has(d)).map(async (d) => drums_.set(d, await fetchSample(`${base}drums/${d}.mp3`)));
+  // Batterie comprise : une batterie synthétique en attendant sonnait faux et ne s'arrêtait pas.
+  loading = Promise.all([...pianoJobs, ...drumJobs])
     .then(() => setLoad('ready'))
     .catch(() => setLoad('error'))
     .finally(() => {
       loading = null;
     });
-  // Basse et batterie en arrière-plan : la synthèse sert de secours en attendant.
-  for (const [name, midi] of BASS) if (!bass_.has(midi)) fetchSample(`${base}bass/${name}.mp3`).then((s) => bass_.set(midi, s), () => undefined);
-  for (const d of DRUMS) if (!drums_.has(d)) fetchSample(`${base}drums/${d}.mp3`).then((s) => drums_.set(d, s), () => undefined);
+  // Pas de contrebasse dans cette appli : bass() garde sa synthèse de secours.
   return loading;
 }
 
-function track(g: GainNode, end: number) {
-  live.add(g);
+function track(g: GainNode, end: number, ...srcs: AudioScheduledSourceNode[]) {
+  live.set(g, srcs);
   setTimeout(() => live.delete(g), Math.max(0, (end - now()) * 1000) + 200);
 }
 
@@ -201,13 +237,21 @@ function track(g: GainNode, end: number) {
 export function silence() {
   if (!ctx) return;
   const t = ctx.currentTime;
-  live.forEach((g) => {
+  live.forEach((srcs, g) => {
     try {
       g.gain.cancelScheduledValues(t);
       g.gain.setValueAtTime(g.gain.value, t);
       g.gain.setTargetAtTime(0, t, 0.015);
     } catch {
       /* déjà arrêté */
+    }
+    // Une note programmée pour plus tard ne doit pas partir quand même.
+    for (const src of srcs) {
+      try {
+        src.stop(t + 0.08);
+      } catch {
+        /* déjà arrêtée */
+      }
     }
   });
   live.clear();
@@ -235,7 +279,7 @@ function voice(s: Sample, rate: number, t: number, dur: number, level: number, r
   const end = Math.min(t + (s.buf.duration - s.onset) / rate, t + dur + release * 8);
   src.start(t, s.onset);
   src.stop(end + 0.05);
-  track(g, end);
+  track(g, end, src);
 }
 
 /** Note de piano. vel 0..1, dur en secondes (durée tenue avant relâchement). */
@@ -272,6 +316,7 @@ function synthPiano(midi: number, t: number, dur: number, vel: number) {
   lp.frequency.value = Math.min(9000, f * 7 + 500);
   lp.connect(out);
   out.connect(pianoBus);
+  const oscs: OscillatorNode[] = [];
   [1, 0.42, 0.24, 0.12, 0.07].forEach((amp, i) => {
     const n = i + 1;
     const o = a.createOscillator();
@@ -283,8 +328,9 @@ function synthPiano(midi: number, t: number, dur: number, vel: number) {
     g.connect(lp);
     o.start(t);
     o.stop(t + len + 0.05);
+    oscs.push(o);
   });
-  track(out, t + len);
+  track(out, t + len, ...oscs);
 }
 
 export function playChord(notes: number[], when: number, dur: number, vel = 0.5, strum = 0.012) {
@@ -334,7 +380,7 @@ function synthBass(midi: number, t: number, dur: number, vel: number) {
   o2.start(t);
   o1.stop(end);
   o2.stop(end);
-  track(out, end);
+  track(out, end, o1, o2);
 }
 
 function noiseBuffer(a: AudioContext) {
@@ -361,6 +407,7 @@ function cymbal(when: number, vel: number, decay: number, hp: number) {
   g.connect(drumBus);
   src.start(t);
   src.stop(t + decay + 0.05);
+  track(g, t + decay, src);
 }
 export const ride = (when: number, vel = 0.25) => cymbal(when, vel, 0.45, 6500);
 export const hat = (when: number, vel = 0.3) => cymbal(when, vel, 0.06, 8000);
@@ -381,6 +428,7 @@ function tone(when: number, vel: number, f0: number, f1: number, decay: number, 
   g.connect(drumBus);
   o.start(t);
   o.stop(t + decay + 0.05);
+  track(g, t + decay, o);
 }
 /** Bruit filtré en bande (caisse claire, rim, shaker, balais). */
 function band(when: number, vel: number, freq: number, q: number, decay: number) {
@@ -400,6 +448,7 @@ function band(when: number, vel: number, freq: number, q: number, decay: number)
   g.connect(drumBus);
   src.start(t);
   src.stop(t + decay + 0.05);
+  track(g, t + decay, src);
 }
 
 export type DrumSound = 'ride' | 'bell' | 'pedal' | 'hat' | 'kick' | 'snare' | 'rim' | 'brush' | 'shaker' | 'clave' | 'cowbell' | 'surdo' | 'conga';
@@ -424,6 +473,8 @@ const DRUM_MAP: Partial<Record<DrumSound, [DrumSample, number, number]>> = {
 export function drum(sound: DrumSound, when: number, vel = 0.3) {
   const a = audio();
   const t = Math.max(when, a.currentTime);
+  // ± 10 % de force à chaque coup : deux frappes identiques sonnent « machine ».
+  vel *= 0.9 + Math.random() * 0.2;
   const map = DRUM_MAP[sound];
   const smp = map && drums_.get(map[0]);
   if (map && smp) {
@@ -480,6 +531,7 @@ function brush(t: number, vel: number) {
   g.connect(drumBus);
   src.start(t);
   src.stop(t + 0.32);
+  track(g, t + 0.32, src);
 }
 
 /** Clic de décompte : un coup de bois (clave), plus aigu sur le 1. */
@@ -487,7 +539,7 @@ export function click(when: number, accent = false) {
   const a = audio();
   const t = Math.max(when, a.currentTime);
   const smp = drums_.get('clave');
-  if (smp) return voice(smp, accent ? 1.25 : 1, t, smp.buf.duration, accent ? 0.75 : 0.5, 0.05, drumBus);
+  if (smp) return voice(smp, accent ? 1.25 : 1, t, smp.buf.duration, accent ? 0.7 : 0.38, 0.05, drumBus);
   const o = a.createOscillator();
   o.frequency.value = accent ? 1760 : 1320;
   const g = a.createGain();
@@ -497,4 +549,5 @@ export function click(when: number, accent = false) {
   g.connect(drumBus);
   o.start(t);
   o.stop(t + 0.06);
+  track(g, t + 0.06, o);
 }
