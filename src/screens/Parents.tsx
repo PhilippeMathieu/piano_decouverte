@@ -1,6 +1,22 @@
-// Espace parents (on y entre en maintenant le bouton) : prénom, voix, micro, objectif du jour, remise à zéro.
+// Espace parents (on y entre en maintenant le bouton) : enfants, bilan, micro et voix, sauvegarde, signalement, mentions légales.
+import { APP_VERSION } from '../core/version';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { resetProgress, setSettings, totalStars, maxStars, useStore, stickers, bonusStickers } from '../core/progress';
+import {
+  AVATARS,
+  Backup as BackupFile,
+  addProfile,
+  bonusStickers,
+  exportAll,
+  importAll,
+  removeProfile,
+  resetProgress,
+  setSettings,
+  stickers,
+  switchProfile,
+  today,
+  useStore
+} from '../core/progress';
+import { Report } from './Report';
 import { go } from '../ui/bits';
 import { canSpeak, speak } from '../core/speak';
 import { MIC_MESSAGES, micGate, readNote, startMic, useMicLoop, useMicRelease, useMicState } from '../core/listen/mic';
@@ -39,11 +55,11 @@ export function HoldButton({ onDone }: { onDone: () => void }) {
 }
 
 export function Parents() {
-  const { settings, progress } = useStore();
-  const [confirm, setConfirm] = useState(false);
-  const done = STEPS.filter((s) => stickers(progress).includes(s.sticker)).length;
+  const { settings, profile, profiles } = useStore();
+  const [confirm, setConfirm] = useState<'' | 'reset' | 'remove'>('');
+  const name = profile.name || 'cet enfant';
   return (
-    <div class="page" style={{ maxWidth: '720px' }}>
+    <div class="page" style={{ maxWidth: '760px' }}>
       <div class="top">
         <button class="btn round" aria-label="Retour" onClick={() => go('#/')}>
           ←
@@ -52,10 +68,110 @@ export function Parents() {
       </div>
       <div class="stack">
         <div class="card form">
+          <h3>Enfants</h3>
+          <div class="kids">
+            {profiles.map((p) => (
+              <div key={p.id} class="kid-row">
+                <span class="who-avatar" aria-hidden="true">
+                  {p.avatar}
+                </span>
+                <b>{p.name || 'Sans prénom'}</b>
+                {p.id === profile.id ? (
+                  <span class="tag ecran">en cours</span>
+                ) : (
+                  <button class="btn small" onClick={() => switchProfile(p.id)}>
+                    Choisir
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <button
+            class="btn small"
+            style={{ justifySelf: 'start' }}
+            onClick={() => {
+              switchProfile(addProfile({}));
+              setConfirm('');
+            }}
+          >
+            ➕ Ajouter un enfant
+          </button>
+
           <div class="field">
-            <label for="name">Prénom de l’enfant</label>
+            <label for="name">Prénom</label>
             <input id="name" type="text" value={settings.name} maxLength={20} autocomplete="off" onInput={(e) => setSettings({ name: (e.target as HTMLInputElement).value })} />
           </div>
+          <div class="field">
+            <label for="age">Âge</label>
+            <select id="age" value={String(settings.age)} onChange={(e) => setSettings({ age: Number((e.target as HTMLSelectElement).value) })}>
+              <option value="0">Pas indiqué</option>
+              {[4, 5, 6, 7, 8, 9, 10, 11, 12].map((a) => (
+                <option key={a} value={String(a)}>
+                  {a} ans
+                </option>
+              ))}
+            </select>
+          </div>
+          <div class="field">
+            <span class="label">Son animal</span>
+            <div class="avatars">
+              {AVATARS.map((a) => (
+                <button key={a} aria-pressed={settings.avatar === a} aria-label={`Choisir ${a}`} onClick={() => setSettings({ avatar: a })}>
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="field">
+            <span class="label">Objectif du jour</span>
+            <div class="seg">
+              {[2, 3, 5].map((n) => (
+                <button key={n} class="btn small" aria-pressed={settings.daily === n} onClick={() => setSettings({ daily: n })}>
+                  {n} exercices
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="field">
+            <span class="label">Rappel de pause</span>
+            <div class="seg">
+              {[10, 15, 20, 0].map((n) => (
+                <button key={n} class="btn small" aria-pressed={settings.session === n} onClick={() => setSettings({ session: n })}>
+                  {n ? `après ${n} min` : 'Pas de rappel'}
+                </button>
+              ))}
+            </div>
+            <p class="hint">À la fin de l’exercice en cours (jamais au milieu), Croche propose d’arrêter et donne un défi à faire au piano sans l’écran. L’enfant peut continuer.</p>
+          </div>
+          {profiles.length > 1 ? (
+            confirm === 'remove' ? (
+              <div class="row" style={{ flexWrap: 'wrap' }}>
+                <span>Supprimer {name} et toute sa progression ?</span>
+                <button
+                  class="btn small no"
+                  onClick={() => {
+                    removeProfile(profile.id);
+                    setConfirm('');
+                  }}
+                >
+                  Oui, supprimer
+                </button>
+                <button class="btn small" onClick={() => setConfirm('')}>
+                  Non
+                </button>
+              </div>
+            ) : (
+              <button class="btn small ghost" style={{ justifySelf: 'start' }} onClick={() => setConfirm('remove')}>
+                Supprimer {name}…
+              </button>
+            )
+          ) : null}
+        </div>
+
+        <Report />
+
+        <div class="card form">
+          <h3>Sur cet iPad</h3>
           <div class="field">
             <span class="label">Écoute au piano</span>
             <div class="seg">
@@ -85,49 +201,121 @@ export function Parents() {
             </div>
             <p class="hint">Le bouton 🔊 à côté de chaque consigne marche dans tous les cas.</p>
           </div>
-          <div class="field">
-            <span class="label">Objectif du jour</span>
-            <div class="seg">
-              {[2, 3, 5].map((n) => (
-                <button key={n} class="btn small" aria-pressed={settings.daily === n} onClick={() => setSettings({ daily: n })}>
-                  {n} exercices
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
 
         <MicTest />
 
-        <div class="card stack">
-          <h3>Progrès</h3>
-          <p>
-            {done} étape{done > 1 ? 's' : ''} finie{done > 1 ? 's' : ''} sur {STEPS.length} · {totalStars(progress)} étoiles sur {maxStars()}.
-          </p>
-          <p class="hint">Tout est enregistré sur cet appareil seulement (pas de compte).</p>
-          {confirm ? (
+        <Backup />
+
+        <div class="card links">
+          <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => go('#/signaler')}>
+            🛟 Signaler un problème
+          </button>
+          <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => go('#/mentions')}>
+            ⚖️ Mentions légales et crédits
+          </button>
+          {confirm === 'reset' ? (
             <div class="row" style={{ flexWrap: 'wrap' }}>
-              <span>Effacer toutes les étoiles et leçons ?</span>
+              <span>Effacer les étoiles et leçons de {name} ?</span>
               <button
                 class="btn small no"
                 onClick={() => {
                   resetProgress();
-                  setConfirm(false);
+                  setConfirm('');
                 }}
               >
                 Oui, effacer
               </button>
-              <button class="btn small" onClick={() => setConfirm(false)}>
+              <button class="btn small" onClick={() => setConfirm('')}>
                 Non
               </button>
             </div>
           ) : (
-            <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => setConfirm(true)}>
-              Recommencer à zéro…
+            <button class="btn small ghost" style={{ justifySelf: 'start' }} onClick={() => setConfirm('reset')}>
+              Recommencer à zéro pour {name}…
             </button>
           )}
         </div>
+        <p class="version">Version {APP_VERSION}</p>
       </div>
+    </div>
+  );
+}
+
+/** Sauvegarde : un fichier avec la progression de tous les enfants (changer d'iPad, ne rien perdre). */
+function Backup() {
+  const input = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<{ data: unknown; date: string; kids: number } | null>(null);
+  const [msg, setMsg] = useState('');
+
+  const saveCopy = async () => {
+    const name = `piano-decouverte-${today()}.json`;
+    const file = new File([JSON.stringify(exportAll())], name, { type: 'application/json' });
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+    try {
+      if (nav.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Sauvegarde Piano découverte' });
+        setMsg('Copie enregistrée.');
+        return;
+      }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    setMsg('Copie téléchargée.');
+  };
+
+  const pick = async (f: File | undefined) => {
+    setMsg('');
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text()) as Partial<BackupFile>;
+      if (data.app !== 'piano-decouverte' || !data.profiles?.list?.length) throw new Error('pas une sauvegarde');
+      setPending({ data, date: data.date ? new Date(data.date).toLocaleDateString('fr-FR') : '?', kids: data.profiles.list.length });
+    } catch {
+      setMsg('Ce fichier n’est pas une sauvegarde de Piano découverte.');
+    }
+  };
+
+  return (
+    <div class="card form">
+      <h3>Sauvegarde</h3>
+      <p class="hint">La progression reste sur cet iPad. Une copie permet de la retrouver sur un autre appareil, ou après avoir effacé Safari.</p>
+      <div class="row" style={{ flexWrap: 'wrap' }}>
+        <button class="btn small" onClick={() => void saveCopy()}>
+          💾 Enregistrer une copie
+        </button>
+        <button class="btn small" onClick={() => input.current?.click()}>
+          📂 Reprendre une copie
+        </button>
+        <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => void pick((e.target as HTMLInputElement).files?.[0])} />
+      </div>
+      {pending ? (
+        <div class="row" style={{ flexWrap: 'wrap' }}>
+          <span>
+            Copie du {pending.date} ({pending.kids} enfant{pending.kids > 1 ? 's' : ''}). Elle remplacera tout ce qui est sur cet iPad.
+          </span>
+          <button
+            class="btn small no"
+            onClick={() => {
+              const n = importAll(pending.data);
+              setPending(null);
+              setMsg(n ? 'Copie reprise.' : 'Ce fichier n’a pas pu être repris.');
+              if (input.current) input.current.value = '';
+            }}
+          >
+            Remplacer
+          </button>
+          <button class="btn small" onClick={() => setPending(null)}>
+            Annuler
+          </button>
+        </div>
+      ) : null}
+      {msg ? <p role="status">{msg}</p> : null}
     </div>
   );
 }

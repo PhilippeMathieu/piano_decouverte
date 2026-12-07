@@ -5,6 +5,14 @@ import { StepView } from './screens/StepView';
 import { LessonView } from './screens/Lesson';
 import { ExerciseView } from './screens/Exercise';
 import { Parents, Stickers } from './screens/Parents';
+import { Who } from './screens/Who';
+import { Revision } from './screens/Revision';
+import { Signal } from './screens/Signal';
+import { Legal } from './screens/Legal';
+import { getProfiles } from './core/progress';
+
+// Plusieurs enfants sur l'iPad : à l'ouverture, on demande qui joue.
+if (getProfiles().length > 1 && /^#?\/?$/.test(location.hash)) location.hash = '#/qui';
 
 const route = () => location.hash.replace(/^#\/?/, '').split('/');
 
@@ -30,6 +38,14 @@ export function App() {
       return <Stickers />;
     case 'parents':
       return <Parents />;
+    case 'qui':
+      return <Who />;
+    case 'revision':
+      return <Revision />;
+    case 'signaler':
+      return <Signal />;
+    case 'mentions':
+      return <Legal />;
     default:
       return <Home />;
   }

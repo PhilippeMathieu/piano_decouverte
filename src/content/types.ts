@@ -66,7 +66,7 @@ export type Act =
   | { kind: 'mood' }
   | { kind: 'whichsong'; songs: string[] }
   | { kind: 'finger'; hand: 'd' | 'g'; mode: 'number' | 'note' }
-  | { kind: 'read'; clef: Clef | 'mix'; pool: number[]; answer: 'name' | 'key' }
+  | { kind: 'read'; clef: Clef | 'mix'; pool: number[]; answer: 'name' | 'key'; choices?: number[] }
   | { kind: 'beats'; dotted?: boolean }
   | { kind: 'rhythm'; level: number; input: 'tap' | 'piano'; bpm?: number; groove?: boolean }
   | { kind: 'rhythmear'; level: number }

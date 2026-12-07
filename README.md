@@ -52,9 +52,35 @@ L'iPad écoute le piano au micro (aucun câble). Guidage note à note : la touch
 - Consigne lisible en gros, avec 🔊 pour l'entendre (voix française de l'iPad) ; lecture automatique en option.
 - Croche, la mascotte, dit bonjour et félicite.
 
+## Temps d'écran
+
+Le but est de progresser au piano, pas de rester devant l'écran.
+- **Rappel de pause** : après 15 min de jeu dans la journée (10, 15, 20 min ou pas de rappel), à la fin de l'exercice en cours, jamais au milieu. Croche propose d'arrêter et donne un **défi sans écran** (« joue ta chanson à quelqu'un de ta famille »…, 16 défis selon les étapes finies). L'enfant peut continuer.
+- Le temps ne compte que dans les leçons et exercices, appli visible, avec un toucher ou une note jouée dans la dernière minute et demie.
+- Pas de notification, pas de récompense au hasard, pas de contenu sans fin.
+
+## Révision du jour
+
+Une note ratée (lire sur la portée, trouver une touche, nommer une touche) revient le lendemain, puis 2, 4, 8 et 16 jours plus tard si elle est réussie ; ratée, elle revient le lendemain. Sur l'accueil, « Révision du jour » : 6 questions au plus, sans piano.
+
+## Le son
+
+- Une phrase à la fois : une réponse donnée pendant l'écoute ou « Écouter » touché plusieurs fois ne superposent plus les sons.
+- Piano chargé à l'ouverture ; « C'est parti » attend le vrai piano (8 s au plus).
+- **Accompagnement automatique** des chansons : tonalité devinée, un accord par mesure ou demi-mesure (I, IV, V, V7, vi ; i, iv, V, VI en mineur), fin sur la tonique. Style tiré au hasard à chaque écoute, jamais deux fois de suite le même : 🎹 piano, 🌊 arpèges, 🥁 pop, 🎁 boîte à musique.
+- Force des notes variable, 1er temps appuyé ; petite fanfare de fin différente à chaque fois.
+
 ## Espace parents
 
-Bouton « ⚙️ Parents » à maintenir 1,5 s : prénom, micro ou sans micro, voix, objectif du jour, test du micro, remise à zéro. Tout reste sur l'appareil (pas de compte).
+Bouton « ⚙️ Parents » à maintenir 1,5 s.
+- **Enfants** : plusieurs profils (prénom, âge, animal, objectif du jour, rappel de pause). À l'ouverture, « Qui joue ? » s'il y en a plusieurs. La progression d'avant les profils est reprise dans le premier.
+- **Bilan** : minutes par jour sur 7 jours, jours joués, exercices réussis, étapes, série, notes à revoir.
+- **Sur cet iPad** : micro ou sans micro, voix ; test du micro.
+- **Sauvegarde** : enregistrer une copie (fichier) et la reprendre sur un autre appareil.
+- **Signaler un problème** : description, version, appareil, réglages, 60 derniers événements du journal (écrans, notes attendues et entendues, micro), et si besoin 15 s de son du micro ; envoyé par le parent (Mail, Messages…).
+- **Mentions légales et crédits** ; remise à zéro.
+
+Tout reste sur l'appareil (pas de compte, pas de statistiques).
 
 ## Installer sur l'iPad
 

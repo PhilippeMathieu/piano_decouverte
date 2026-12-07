@@ -1,25 +1,36 @@
 // Accueil : bonjour, la prochaine chose à faire, et le chemin des 18 étapes.
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { STEPS } from '../content/steps';
-import { doneToday, nextThing, stepDone, stepShare, streak, totalStars, useStore } from '../core/progress';
-import { WhereTag, go } from '../ui/bits';
+import { doneToday, dueItems, nextThing, secondsToday, stepDone, stepShare, streak, totalStars, useStore } from '../core/progress';
+import { Say, WhereTag, go } from '../ui/bits';
+import { todayChallenge } from '../ui/Rest';
+import { REVISION_MAX, questionFor } from './Revision';
 import { Mascot } from '../ui/Mascot';
 import { audio } from '../core/sound';
 import { goalText } from './Exercise';
 import { HoldButton } from './Parents';
 
 export function Home() {
-  const { progress, settings } = useStore();
+  const { progress, settings, profiles } = useStore();
   const next = nextThing(progress);
+  const due = dueItems(progress).filter((i) => questionFor(i)).length;
+  const played = Math.round(secondsToday(progress) / 60);
+  const enough = settings.session > 0 && played >= settings.session;
   const days = streak(progress);
   const today = doneToday(progress);
   const current = next?.step.id ?? 0;
   return (
     <div class="page">
       <div class="top">
-        <div class="hello" style={{ flex: 1, minWidth: 0 }}>
+        <div class="hello">
           <Mascot mood="hello" />
-          <div class="bubble">{settings.name ? `Bonjour ${settings.name} !` : 'Bonjour !'}</div>
+          {profiles.length > 1 ? (
+            <button class="bubble bubble-btn" aria-label={`Bonjour ${settings.name || ''} ! Changer d’enfant`} onClick={() => go('#/qui')}>
+              <span aria-hidden="true">{settings.avatar}</span> {settings.name ? `Bonjour ${settings.name} !` : 'Bonjour !'}
+            </button>
+          ) : (
+            <div class="bubble">{settings.name ? `Bonjour ${settings.name} !` : 'Bonjour !'}</div>
+          )}
         </div>
         <span class="pill" aria-label={`${totalStars(progress)} étoiles`}>
           ⭐ {totalStars(progress)}
@@ -71,6 +82,28 @@ export function Home() {
               </div>
             )}
           </div>
+          {enough ? (
+            <div class="home-note">
+              <span aria-hidden="true">🌙</span>
+              <Say text={`Déjà ${played} minutes aujourd’hui, bravo ! Défi sans écran : ${todayChallenge()}`} auto={false} />
+            </div>
+          ) : null}
+          {due ? (
+            <div class="card review-card">
+              <div class="next-icon" aria-hidden="true">
+                🔁
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <h3>Révision du jour</h3>
+                <div class="hint">
+                  {Math.min(due, REVISION_MAX)} question{Math.min(due, REVISION_MAX) > 1 ? 's' : ''} · 📱 2 min
+                </div>
+              </div>
+              <button class="btn small" onClick={() => go('#/revision')}>
+                Réviser
+              </button>
+            </div>
+          ) : null}
           <div class="today" aria-label={`Aujourd’hui : ${Math.min(today, settings.daily)} exercices réussis sur ${settings.daily}`}>
             Aujourd’hui
             <div class="today-dots">

@@ -1,12 +1,15 @@
 // Au piano : jouer une note demandée, un accord, ou une suite de notes et une chanson guidées note à note.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Act, Target } from '../content/types';
-import { Feedback, ListenState, QProps, SelfCheck, pick, praise, useAnswer } from './common';
+import { Feedback, ListenState, QProps, SelfCheck, itemKey, itemRead, pick, praise, useAnswer } from './common';
+import { noteAnswer } from '../core/progress';
+import { logEvent } from '../core/journal';
 import { useListener, usesMic } from '../core/listen';
 import { Keyboard } from '../ui/Keyboard';
 import { Staff, StaffItem } from '../ui/Staff';
 import { Ev, cPositionFinger, colorOf, isBlack, nameOf, parseTune, pcOf, withFingers } from '../core/music';
-import { playChords, playNote, playTune, stopAll } from '../core/sound';
+import { lastStyle, playChords, playNote, playTune, stopAll } from '../core/sound';
+import { STYLE_LABEL } from '../core/accomp';
 import { CHORDS, chordFingers, chordName } from '../content/steps';
 import { Song, songById } from '../content/songs';
 
@@ -24,16 +27,19 @@ export function Play({ act, memo, done }: QProps<A<'play'>>) {
   const target = useMemo(() => pick(memo, 'target', act.targets, (a, b) => a.say === b.say && a.show?.staff?.note === b.show?.staff?.note), []);
   const ans = useAnswer(done);
   const shownAt = useRef(performance.now());
+  const staff = target.show?.staff;
+  const pc = target.pcs?.length === 1 ? target.pcs[0] : null;
+  // À revoir plus tard : la note lue sur la portée, ou la touche demandée par son nom.
+  const item = staff ? itemRead(staff.clef, staff.note) : pc !== null && target.below === undefined && target.above === undefined ? itemKey(60 + pc) : undefined;
   const { mic, retry } = useListener({
     active: !ans.locked,
     onNote: (m) => {
       if (performance.now() - shownAt.current < 350) return;
       const ok = accepts(target, m);
-      ans.answer(ok, ok ? undefined : `J’ai entendu ${heard(m)}.`);
+      logEvent(`note : demandé « ${target.say} »${staff ? ` (${nameOf(staff.note)})` : ''}, entendu ${nameOf(m)}${Math.floor(m / 12) - 1} → ${ok ? 'juste' : 'faux'}`);
+      ans.answer(ok, ok ? undefined : `J’ai entendu ${heard(m)}.`, item);
     }
   });
-  const staff = target.show?.staff;
-  const pc = target.pcs?.length === 1 ? target.pcs[0] : null;
   return (
     <>
       {staff ? (
@@ -51,7 +57,7 @@ export function Play({ act, memo, done }: QProps<A<'play'>>) {
       )}
       {target.show?.key !== undefined ? <Keyboard from={48} to={76} marks={[target.show.key]} glow /> : null}
       <ListenState mic={mic} retry={retry} />
-      {!usesMic() && !ans.locked ? <SelfCheck onOk={() => ans.answer(true)} onNo={() => ans.answer(false, 'Ce sera pour la prochaine !')} /> : null}
+      {!usesMic() && !ans.locked ? <SelfCheck onOk={() => ans.answer(true, undefined, item)} onNo={() => ans.answer(false, 'Ce sera pour la prochaine !', item)} /> : null}
       <Feedback fb={ans.fb} />
     </>
   );
@@ -222,7 +228,7 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
   useEffect(() => {
     if (!end) return;
     // Déchiffrer : la récompense, c'est d'entendre la chanson qu'on vient de découvrir.
-    const reveal = help === 'read' && g.tune ? playTune(g.tune, g.bpm, { left: g.leftTune, meter: g.beats }) : 0;
+    const reveal = help === 'read' && g.tune ? playTune(g.tune, g.bpm, { left: g.leftTune, meter: g.beats, pickup: g.pickup, accomp: true }) : 0;
     if (mic) {
       setFb({ ok: true, msg: reveal ? `${praise()} Écoute la chanson que tu as découverte 🎁` : praise() });
       const t = setTimeout(() => finish(mistakes, g.steps.length), reveal ? reveal * 1000 + 600 : 1100);
@@ -244,9 +250,14 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
     },
     onNote: (m) => {
       if (!step || step.chord) return;
+      // En lisant (portée seule), une note ratée est une note à revoir.
+      const reading = help === 'staff' || help === 'read';
+      const want = step.notes[0];
+      const item = itemRead(g.clef === 'grand' ? (want < 60 ? 'fa' : 'sol') : g.clef, want);
       if (step.notes.some((n) => pcOf(n) === pcOf(m))) {
         setFlash({ midi: step.notes[0], ok: true });
         setFb(null);
+        if (reading) noteAnswer(item, true);
         advance();
       } else if (i > 0 && g.steps[i - 1].notes.some((n) => pcOf(n) === pcOf(m))) {
         // La note qu'on vient de jouer, entendue une 2e fois (résonance, rebond) : ni faute ni message.
@@ -254,6 +265,8 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
       } else {
         setFlash({ midi: m, ok: false });
         setFb({ ok: false, msg: `Oups, ${nameOf(m)} ! Cherche ${nameOf(step.notes[0])}.` });
+        logEvent(`chanson : attendu ${nameOf(want)}${Math.floor(want / 12) - 1}, entendu ${nameOf(m)}${Math.floor(m / 12) - 1}`);
+        if (reading && missHere.current === 0) noteAnswer(item, false);
         // Une seule faute comptée par note : on ne punit pas les essais.
         if (missHere.current++ === 0) setMistakes((x) => x + 1);
       }
@@ -264,7 +277,7 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
     stopAll();
     if (g.tune) {
       setDemo(0);
-      const dur = playTune(g.tune, g.bpm, { left: g.leftTune, meter: g.beats, onNote: (k) => setDemo(k) });
+      const dur = playTune(g.tune, g.bpm, { left: g.leftTune, meter: g.beats, pickup: g.pickup, accomp: true, onNote: (k) => setDemo(k) });
       playing.current = window.setTimeout(() => setDemo(null), dur * 1000 + 300);
     } else {
       // Suite d'accords : l'un après l'autre (« Stop » les coupe tous).
@@ -371,9 +384,12 @@ export function Guided({ act, finish }: { act: A<'sequence'> | A<'song'> | A<'ch
             ▶ Écouter {act.kind === 'song' ? 'la chanson' : ''}
           </button>
         ) : (
-          <button class="btn small" onClick={stopDemo}>
-            ⏹ Stop
-          </button>
+          <>
+            <button class="btn small" onClick={stopDemo}>
+              ⏹ Stop
+            </button>
+            {lastStyle ? <span class="pill">{STYLE_LABEL[lastStyle]}</span> : null}
+          </>
         )}
         <span class="pill">
           {Math.min(i, g.steps.length)} / {g.steps.length}

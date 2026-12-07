@@ -4,7 +4,7 @@ export type Mood = 'hello' | 'happy' | 'oops' | 'think';
 
 export function Mascot({ mood = 'hello' }: { mood?: Mood }) {
   return (
-    <svg class="mascot" viewBox="0 0 120 120" role="img" aria-label="Croche, la mascotte">
+    <svg class={'mascot mood-' + mood} viewBox="0 0 120 120" role="img" aria-label="Croche, la mascotte">
       {/* Hampe et crochet */}
       <path d="M78 50 V12" stroke="#1f2a5a" stroke-width="7" stroke-linecap="round" />
       <path d="M78 12 q 4 14 20 20 q 10 6 6 20" fill="none" stroke="#1f2a5a" stroke-width="7" stroke-linecap="round" />
@@ -18,12 +18,12 @@ export function Mascot({ mood = 'hello' }: { mood?: Mood }) {
           <path d="M60 64 q 7 -8 14 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" />
         </>
       ) : (
-        <>
+        <g class="eyes">
           <circle cx="41" cy="68" r="9" fill="#fff" />
           <circle cx="67" cy="62" r="9" fill="#fff" />
           <circle cx={mood === 'think' ? 44 : 43} cy={mood === 'think' ? 64 : 70} r="4.5" fill="#1f2a5a" />
           <circle cx={mood === 'think' ? 70 : 69} cy={mood === 'think' ? 58 : 64} r="4.5" fill="#1f2a5a" />
-        </>
+        </g>
       )}
       {/* Joues */}
       <ellipse cx="32" cy="84" rx="6" ry="4" fill="#ff8fa3" />

@@ -115,7 +115,7 @@ export const SONGS: Song[] = [
     bpm: 100,
     beats: 3,
     pickup: 1,
-    tune: ['sol,c sol,c | la, sol, do | si,2', 'sol,c sol,c | la, sol, ré | do2', 'sol,c sol,c | sol mi do | si, la,2', 'fac fac | mi do ré | do2']
+    tune: ['sol,c sol,c | la, sol, do | si,2', 'sol,c sol,c | la, sol, ré | do2', 'sol,c sol,c | sol mi do | si, la,', 'fac fac | mi do ré | do2']
   }),
   song({
     id: 'lune-complete',
@@ -184,7 +184,7 @@ export const SONGS: Song[] = [
     bpm: 100,
     beats: 3,
     pickup: 1,
-    tune: ['réc réc | mi ré sol | fa+2', 'réc réc | mi ré la | sol2', "réc réc | ré' si sol | fa+ mi2", "do'c do'c | si sol la | sol2"]
+    tune: ['réc réc | mi ré sol | fa+2', 'réc réc | mi ré la | sol2', "réc réc | ré' si sol | fa+ mi", "do'c do'c | si sol la | sol2"]
   }),
   song({
     id: 'lune-sol',

@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { lessonById } from '../content/steps';
 import type { Play, Slide } from '../content/types';
-import { markLesson } from '../core/progress';
+import { markLesson, restDue } from '../core/progress';
+import { useActiveTime } from '../core/activity';
+import { RestCard } from '../ui/Rest';
 import { Say, go } from '../ui/bits';
 import { Keyboard } from '../ui/Keyboard';
 import { Staff } from '../ui/Staff';
@@ -11,7 +13,7 @@ import { RhythmLine } from '../ui/RhythmLine';
 import { Mascot } from '../ui/Mascot';
 import { Missing } from './Exercise';
 import { parseRhythm } from '../core/rhythm';
-import { audio, playChords, playMood, playNote, playRow, playTune, stopAll, whenReady } from '../core/sound';
+import { audio, fanfare, playChords, playMood, playNote, playRow, playTune, stopAll, whenReady } from '../core/sound';
 import { songById } from '../content/songs';
 import { playRhythm } from '../ex/rhythm';
 import { hush } from '../core/speak';
@@ -30,7 +32,7 @@ async function doPlay(p: Play) {
   else if ('mood' in p) playMood(60, p.mood === 'triste');
   else {
     const s = songById(p.song);
-    playTune(s.tune, s.bpm, { left: s.left, meter: s.beats });
+    playTune(s.tune, s.bpm, { left: s.left, meter: s.beats, pickup: s.pickup, accomp: true });
   }
 }
 
@@ -74,6 +76,8 @@ export function LessonView({ id }: { id: string }) {
   const l = lessonById(id);
   const [i, setI] = useState(0);
   const [done, setDone] = useState(false);
+  const [rest, setRest] = useState(false);
+  useActiveTime();
   useEffect(
     () => () => {
       stopAll();
@@ -106,7 +110,8 @@ export function LessonView({ id }: { id: string }) {
         <div class="result">
           <Mascot mood="happy" />
           <h1>Leçon finie !</h1>
-          <div class="answers">
+          {rest ? <RestCard onMore={() => setRest(false)} /> : null}
+          <div class="answers" hidden={rest}>
             <button class="btn" onClick={() => (setDone(false), setI(0))}>
               🔁 Relire
             </button>
@@ -128,6 +133,8 @@ export function LessonView({ id }: { id: string }) {
             onClick={() => {
               if (last) {
                 markLesson(l.id);
+                fanfare(1);
+                setRest(restDue());
                 setDone(true);
               } else setI(i + 1);
             }}

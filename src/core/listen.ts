@@ -5,6 +5,7 @@ import { checkChord } from './listen/detect';
 import { NoteTracker } from './listen/tracker';
 import { appPlaying } from './sound';
 import { getSettings } from './progress';
+import { touchActivity } from './activity';
 
 export interface ListenOpts {
   active: boolean;
@@ -56,7 +57,10 @@ export function useListener(o: ListenOpts) {
     const r = readNote();
     if (!r) return;
     const ev = tracker.current.push(r.pitch, r.level, performance.now(), micGate(), r.onset);
-    if (ev) cur.onNote?.(ev.midi);
+    if (ev) {
+      touchActivity();
+      cur.onNote?.(ev.midi);
+    }
   }, 50);
 
   return { mic, retry: () => void startMic() };

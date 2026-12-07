@@ -1,7 +1,7 @@
 // Questions sans piano : le clavier à l'écran, l'oreille, la lecture, les doigts, les durées.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Act } from '../content/types';
-import { Feedback, QProps, pick, useAnswer } from './common';
+import { Feedback, QProps, itemKey, itemName, itemRead, pick, useAnswer } from './common';
 import { Keyboard } from '../ui/Keyboard';
 import { Staff } from '../ui/Staff';
 import { Hand } from '../ui/Hand';
@@ -17,14 +17,14 @@ type A<K extends Act['kind']> = Extract<Act, { kind: K }>;
 const KB = { from: 48, to: 76 };
 
 /** Une touche du clavier à l'écran : elle sonne, puis on juge. */
-function useKeyAnswer(done: (ok: boolean) => void) {
+function useKeyAnswer(done: (ok: boolean, item?: string) => void) {
   const a = useAnswer(done);
   const [flash, setFlash] = useState<{ midi: number; ok: boolean } | null>(null);
-  const press = (midi: number, ok: boolean, msg?: string) => {
+  const press = (midi: number, ok: boolean, msg?: string, item?: string) => {
     if (a.locked) return;
     playNote(midi, 0.7);
     setFlash({ midi, ok });
-    a.answer(ok, msg);
+    a.answer(ok, msg, item);
   };
   return { ...a, flash, press };
 }
@@ -59,7 +59,7 @@ export function Find({ act, memo, done }: QProps<A<'find'>>) {
         colors={act.colors}
         flat={act.flat}
         flash={k.flash}
-        onPress={(m) => k.press(m, pcOf(m) === pcOf(target), `Tu as touché ${nameOf(m, act.flat)}.`)}
+        onPress={(m) => k.press(m, pcOf(m) === pcOf(target), `Tu as touché ${nameOf(m, act.flat)}.`, itemKey(target, act.flat))}
       />
       <Feedback fb={k.fb} />
     </>
@@ -102,7 +102,7 @@ export function Name({ act, memo, done }: QProps<A<'name'>>) {
           if (a.locked) return;
           setPicked(pc);
           playNote(target, 0.7);
-          a.answer(pc === pcOf(target), pc === pcOf(target) ? undefined : `C’était ${nameOf(target)}.`);
+          a.answer(pc === pcOf(target), pc === pcOf(target) ? undefined : `C’était ${nameOf(target)}.`, itemName(pcOf(target)));
         }}
       />
       <Feedback fb={a.fb} />
@@ -230,7 +230,7 @@ export function WhichSong({ act, memo, done }: QProps<A<'whichsong'>>) {
     const n = song.phrases[0];
     let k = 0;
     const head = song.tune.filter((e) => (e.notes.length ? k++ < n : k < n));
-    playTune(head, song.bpm, { meter: song.beats });
+    playTune(head, song.bpm, { meter: song.beats, pickup: song.pickup, accomp: true });
   };
   return (
     <>
@@ -305,7 +305,8 @@ export function Read({ act, memo, done }: QProps<A<'read'>>) {
   const clef = act.clef === 'mix' ? (note < 60 ? 'fa' : 'sol') : act.clef;
   const k = useKeyAnswer(done);
   const [picked, setPicked] = useState<number | null>(null);
-  const names = [...new Set(act.pool.map(pcOf))].sort((a, b) => a - b);
+  const names = act.choices ?? [...new Set(act.pool.map(pcOf))].sort((a, b) => a - b);
+  const item = itemRead(clef, note);
   return (
     <>
       <div style={{ width: 'min(100%, 340px)' }}>
@@ -320,11 +321,11 @@ export function Read({ act, memo, done }: QProps<A<'read'>>) {
             if (k.locked) return;
             setPicked(pc);
             playNote(note, 0.8);
-            k.answer(pc === pcOf(note), pc === pcOf(note) ? undefined : `C’était ${nameOf(note)}.`);
+            k.answer(pc === pcOf(note), pc === pcOf(note) ? undefined : `C’était ${nameOf(note)}.`, item);
           }}
         />
       ) : (
-        <Keyboard {...KB} flash={k.flash} onPress={(m) => k.press(m, pcOf(m) === pcOf(note), `C’était ${nameOf(note)}.`)} />
+        <Keyboard {...KB} flash={k.flash} onPress={(m) => k.press(m, pcOf(m) === pcOf(note), `C’était ${nameOf(note)}.`, item)} />
       )}
       <Feedback fb={k.fb} />
     </>

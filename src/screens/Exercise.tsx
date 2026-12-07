@@ -2,7 +2,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Act, Exercise } from '../content/types';
 import { STEPS, exerciseById } from '../content/steps';
-import { after, finalStars, getSettings, playStars, quizStars, recordResult, setSettings, useStore } from '../core/progress';
+import { after, finalStars, getSettings, noteAnswer, playStars, quizStars, recordResult, restDue, setSettings, useStore } from '../core/progress';
+import { useActiveTime } from '../core/activity';
+import { logEvent } from '../core/journal';
+import { RestCard } from '../ui/Rest';
+import { fanfare } from '../core/sound';
 import { Say, WhereTag, go } from '../ui/bits';
 import { Mascot } from '../ui/Mascot';
 import { QProps } from '../ex/common';
@@ -55,7 +59,9 @@ export function ExerciseView({ id }: { id: string }) {
   const [outcome, setOutcome] = useState<{ stars: number; sticker?: string; detail: string } | null>(null);
   const memo = useRef<Record<string, unknown>>({});
   const { settings } = useStore();
+  const [rest, setRest] = useState(false);
   useMicRelease();
+  useActiveTime();
   useWakeLock(phase === 'run' && ex?.where === 'piano');
   useEffect(
     () => () => {
@@ -79,6 +85,8 @@ export function ExerciseView({ id }: { id: string }) {
       setWaiting(false);
     }
     stopAll();
+    setRest(false);
+    logEvent(`exercice ${ex.id} : début`);
     setResults([]);
     setOutcome(null);
     memo.current = {};
@@ -89,10 +97,14 @@ export function ExerciseView({ id }: { id: string }) {
     stopAll();
     const stars = finalStars(ex, raw);
     const r = recordResult(ex, stars);
+    logEvent(`exercice ${ex.id} : ${stars} étoile${stars > 1 ? 's' : ''}${detail ? ` (${detail})` : ''}`);
+    fanfare(stars, !!(r.sticker ?? r.bonus));
     setOutcome({ stars, sticker: r.sticker ?? r.bonus, detail });
+    setRest(restDue());
     setPhase('done');
   };
-  const onAnswer = (ok: boolean) => {
+  const onAnswer = (ok: boolean, item?: string) => {
+    if (item) noteAnswer(item, ok);
     const next = [...results, ok];
     setResults(next);
     const g = ex.goal!;
@@ -164,14 +176,30 @@ export function ExerciseView({ id }: { id: string }) {
       ) : null}
 
       {phase === 'done' && outcome ? (
-        <Result ex={ex} outcome={outcome} again={start} next={after(ex)} back={back} />
+        <Result ex={ex} outcome={outcome} again={start} next={after(ex)} back={back} rest={rest} onMore={() => setRest(false)} />
       ) : null}
       <div />
     </div>
   );
 }
 
-function Result({ ex, outcome, again, next, back }: { ex: Exercise; outcome: { stars: number; sticker?: string; detail: string }; again: () => void; next?: Exercise; back: () => void }) {
+function Result({
+  ex,
+  outcome,
+  again,
+  next,
+  back,
+  rest,
+  onMore
+}: {
+  ex: Exercise;
+  outcome: { stars: number; sticker?: string; detail: string };
+  again: () => void;
+  next?: Exercise;
+  back: () => void;
+  rest: boolean;
+  onMore: () => void;
+}) {
   const name = getSettings().name;
   const won = outcome.stars > 0;
   return (
@@ -195,7 +223,8 @@ function Result({ ex, outcome, again, next, back }: { ex: Exercise; outcome: { s
           <b>{ex.bonus && outcome.sticker === ex.bonus ? 'Autocollant spécial !' : 'Nouvel autocollant !'}</b>
         </div>
       ) : null}
-      <div class="answers">
+      {rest ? <RestCard onMore={onMore} /> : null}
+      <div class="answers" hidden={rest}>
         <button class={'btn' + (won ? '' : ' go big')} onClick={again}>
           🔁 Recommencer
         </button>

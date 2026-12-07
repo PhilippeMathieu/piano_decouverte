@@ -8,21 +8,27 @@ export interface QProps<A> {
   qi: number;
   /** Mémoire partagée entre les questions d'un même exercice (pour ne pas reposer la même). */
   memo: Record<string, unknown>;
-  done: (ok: boolean) => void;
+  /** item : ce qui était demandé (« lire:sol:67 »…), pour revoir plus tard les notes ratées. */
+  done: (ok: boolean, item?: string) => void;
 }
+
+/** Éléments à revoir : une note à lire sur la portée, une touche à trouver, une touche à nommer. */
+export const itemRead = (clef: string, midi: number) => `lire:${clef}:${midi}`;
+export const itemKey = (midi: number, flat = false) => `touche:${midi}${flat ? ':b' : ''}`;
+export const itemName = (pc: number) => `nom:${pc}`;
 
 const PRAISE = ['Bravo !', 'Super !', 'Génial !', 'Oui !', 'Bien joué !', 'Parfait !'];
 export const praise = () => PRAISE[Math.floor(Math.random() * PRAISE.length)];
 
 /** Retour après une réponse : message, puis question suivante (plus de temps pour lire une erreur). */
-export function useAnswer(done: (ok: boolean) => void) {
+export function useAnswer(done: (ok: boolean, item?: string) => void) {
   const [fb, setFb] = useState<{ ok: boolean; msg: string } | null>(null);
   const t = useRef(0);
   useEffect(() => () => clearTimeout(t.current), []);
-  const answer = (ok: boolean, msg?: string) => {
+  const answer = (ok: boolean, msg?: string, item?: string) => {
     if (fb) return;
     setFb({ ok, msg: msg ?? (ok ? praise() : 'Oups !') });
-    t.current = window.setTimeout(() => done(ok), ok ? 900 : 1900);
+    t.current = window.setTimeout(() => done(ok, item), ok ? 900 : 1900);
   };
   return { fb, answer, locked: !!fb };
 }

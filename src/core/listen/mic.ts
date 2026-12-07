@@ -362,6 +362,14 @@ export function readChord(gate = level.gate) {
   return { level, analysis: analyzeChordBuffer(chordBuf, chordAn.context.sampleRate) };
 }
 
+/** Suivre l'état du micro hors d'un écran (journal de bord). */
+export const onMicState = (f: (s: MicState) => void) => {
+  listeners.add(f);
+  return () => {
+    listeners.delete(f);
+  };
+};
+
 export function useMicState(): MicState {
   const [s, setS] = useState(state);
   useEffect(() => {
