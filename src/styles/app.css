@@ -1376,3 +1376,14 @@ p {
   white-space: normal;
   text-align: center;
 }
+
+/* Le temps qui bat, quand le tic-tac se tait (rythme au piano, micro ouvert). */
+.count.beat {
+  animation: beat 0.35s ease-out;
+}
+@keyframes beat {
+  from {
+    transform: scale(1.35);
+    color: var(--sun-deep);
+  }
+}

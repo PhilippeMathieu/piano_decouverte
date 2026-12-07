@@ -24,7 +24,8 @@ function groove(t0: number, b: number, beats: number, meter: number) {
 }
 
 /** Joue un rythme (avec le tic-tac, ou la batterie) ; renvoie l'instant du premier temps. */
-export function playRhythm(beats: Beat[], bpm: number, opts: { countIn?: boolean; ticks?: boolean; hits?: boolean; meter?: number; groove?: boolean } = {}) {
+/** quiet : rien après le décompte (le micro écoute le piano et ne doit pas entendre le tic-tac). */
+export function playRhythm(beats: Beat[], bpm: number, opts: { countIn?: boolean; ticks?: boolean; hits?: boolean; meter?: number; groove?: boolean; quiet?: boolean } = {}) {
   stopAll();
   const ctx = audio();
   const b = 60 / bpm;
@@ -34,7 +35,9 @@ export function playRhythm(beats: Beat[], bpm: number, opts: { countIn?: boolean
   for (let i = 0; i < pre; i++) tick(start + i * b, i === 0);
   const t0 = start + pre * b;
   const len = total(beats);
-  if (opts.groove) groove(t0, b, len, meter);
+  if (opts.quiet) {
+    /* le temps se voit à l'écran */
+  } else if (opts.groove) groove(t0, b, len, meter);
   else if (opts.ticks !== false) for (let i = 0; i < len; i++) tick(t0 + i * b, i % meter === 0);
   if (opts.hits !== false) for (const o of onsets(beats)) hit(t0 + o * b, 72, o % meter === 0);
   void ctx;
@@ -88,17 +91,21 @@ export function Rhythm({ act, memo, done }: QProps<A<'rhythm'>>) {
     stopAll();
     taps.current = [];
     setStates([]);
-    if (mic) await startMic({ echo: true });
-    const r = playRhythm(beats, bpm, { countIn: true, hits: false, meter, groove: act.groove });
+    if (mic) await startMic();
+    // Au micro : le décompte s'entend, puis le temps se voit (chiffres qui battent, note qui brille).
+    const r = playRhythm(beats, bpm, { countIn: true, hits: false, meter, groove: act.groove, quiet: mic });
     setPhase('count');
     const lat = outLatency();
     Array.from({ length: meter }, (_, i) => i + 1).forEach((n, i) => timers.current.push(window.setTimeout(() => setCount(String(n)), (r.start + i * r.beat - now()) * 1000)));
     timers.current.push(
       window.setTimeout(() => {
-        setCount('À toi !');
+        setCount(mic ? '1' : 'À toi !');
         setPhase('play');
       }, (r.t0 - now()) * 1000 - 60)
     );
+    if (mic)
+      for (let i = 1; i < total(beats); i++)
+        timers.current.push(window.setTimeout(() => setCount(String((i % meter) + 1)), (r.t0 + i * r.beat - now()) * 1000));
     follow(r.t0, r.beat);
     let stop = () => {};
     if (mic) stop = listenOnsets((t) => taps.current.push(t - lat));
@@ -144,7 +151,12 @@ export function Rhythm({ act, memo, done }: QProps<A<'rhythm'>>) {
           </button>
         </div>
       ) : null}
-      {phase === 'count' || phase === 'play' ? <div class="count">{count}</div> : null}
+      {phase === 'count' || phase === 'play' ? (
+        <div class="count beat" key={count + phase}>
+          {count}
+        </div>
+      ) : null}
+      {piano && mic && phase === 'play' ? <p class="hint">À toi ! Compte dans ta tête et suis la note qui brille.</p> : null}
       {!piano && (phase === 'count' || phase === 'play') ? (
         <button class={'drum' + (hitAnim ? ' hit' : '')} onPointerDown={tap} aria-label="Tambour">
           🥁

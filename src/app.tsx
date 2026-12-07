@@ -9,6 +9,7 @@ import { Who } from './screens/Who';
 import { Revision } from './screens/Revision';
 import { Signal } from './screens/Signal';
 import { Legal } from './screens/Legal';
+import { SoundTest } from './screens/SoundTest';
 import { getProfiles } from './core/progress';
 
 // Plusieurs enfants sur l'iPad : à l'ouverture, on demande qui joue.
@@ -46,6 +47,8 @@ export function App() {
       return <Signal />;
     case 'mentions':
       return <Legal />;
+    case 'test-son':
+      return <SoundTest />;
     default:
       return <Home />;
   }

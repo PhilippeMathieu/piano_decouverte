@@ -2,6 +2,8 @@
 // de vélocité mêlées), contrebasse (soundfont Musyng Kite, CC BY-SA 3.0), batterie et percussions
 // (Versilian Community Sample Library, CC0), réverbération de salle. Tout est planifié sur l'horloge de l'AudioContext.
 
+import { logEvent } from '../journal';
+
 type Layer = 'p' | 'f';
 /** Piano : une note échantillonnée toutes les tierces mineures, de A1 à C7. */
 const PIANO: [string, number][] = [
@@ -77,12 +79,16 @@ function build(): AudioContext {
     // iOS : joue même si le bouton silencieux est activé.
     const nav = navigator as Navigator & { audioSession?: { type: string } };
     try {
-      if (nav.audioSession) nav.audioSession.type = 'playback';
+      // Jamais pendant que le micro écoute : il a besoin de « play-and-record ».
+      if (nav.audioSession && nav.audioSession.type !== 'play-and-record') nav.audioSession.type = 'playback';
     } catch {
       /* non pris en charge */
     }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     ctx = new AC();
+    const made = ctx;
+    made.onstatechange = () => logEvent(`son : contexte ${made.state}`);
+    logEvent(`son : contexte créé, ${made.sampleRate} Hz`);
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.knee.value = 8;
@@ -117,6 +123,40 @@ function build(): AudioContext {
     drumBus = bus(0.42, 0.18);
   }
   return ctx;
+}
+
+/**
+ * Recrée le contexte audio, en gardant les sons déjà chargés (un AudioBuffer sert à n'importe quel contexte).
+ * iPad/iPhone : après une écoute au micro, l'ancien contexte peut rester abîmé (craquements, son haché)
+ * tant que Safari n'est pas fermé ; un contexte neuf repart propre.
+ */
+export function resetAudio(why: string): AudioContext | null {
+  if (!ctx) return null;
+  silence();
+  const old = ctx;
+  ctx = null;
+  primed = false;
+  try {
+    void old.close();
+  } catch {
+    /* déjà fermé */
+  }
+  const c = build();
+  logEvent(`son : contexte recréé (${why}), ${c.sampleRate} Hz`);
+  void c.resume().catch(() => undefined);
+  return c;
+}
+
+/** État du son, pour les signalements. */
+export function audioInfo() {
+  const nav = navigator as Navigator & { audioSession?: { type: string } };
+  const c = ctx as (AudioContext & { outputLatency?: number }) | null;
+  return {
+    rate: c?.sampleRate ?? 0,
+    state: c?.state ?? 'aucun',
+    latency: c ? Math.round(((c.baseLatency ?? 0) + (c.outputLatency ?? 0)) * 1000) : 0,
+    session: nav.audioSession?.type ?? '—'
+  };
 }
 
 /** À appeler depuis un geste utilisateur (tap) : iOS n'autorise le son qu'après. */

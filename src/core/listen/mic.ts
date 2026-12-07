@@ -1,6 +1,7 @@
 // Accès au micro et lecture des signaux pour la détection.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { audio } from '../audio/engine';
+import { audio, resetAudio } from '../audio/engine';
+import { logEvent } from '../journal';
 import { load, save } from '../storage';
 import { PitchResult, analyzeChordBuffer, rms, yin } from './detect';
 import { onsetDetector } from './onset';
@@ -20,8 +21,6 @@ let rawAn: AnalyserNode | null = null;
 let levelTimer = 0;
 let onsetNode: AudioNode | null = null;
 const onsetListeners = new Set<(t: number) => void>();
-/** Module d'attaques chargé (une fois par contexte audio). */
-let workletReady: Promise<boolean> | null = null;
 let state: MicState = 'off';
 const listeners = new Set<(s: MicState) => void>();
 const setState = (s: MicState) => {
@@ -74,7 +73,6 @@ function updateLevel() {
   }
   level.floor = floor;
   level.gate = gateFor(floor, level.gain, sens);
-  if (onsetNode instanceof AudioWorkletNode) onsetNode.port.postMessage(level.gate);
 }
 
 function measureLevel() {
@@ -89,19 +87,15 @@ let pending: Promise<boolean> | null = null;
 /** Incrémenté à chaque arrêt : une ouverture en cours devenue obsolète se referme d'elle-même. */
 let generation = 0;
 
-let echoOn = false;
 
 /**
  * À appeler depuis un geste (tap). Renvoie true si le micro est actif.
- * echo : annulation d'écho du téléphone (le rythme n'a besoin que des attaques, et il ne faut pas
- * que le micro entende le métronome du haut-parleur) ; sans, le son est plus fidèle (hauteur, accords).
+ * Toujours sans annulation d'écho : sur iPad/iPhone, elle fait craquer tout le son de l'appli
+ * (WebKit, bug 326286), et l'état abîmé reste après la fermeture du micro.
  */
-export function startMic(o: { echo?: boolean } = {}): Promise<boolean> {
-  const echo = !!o.echo;
-  if (stream && state === 'on' && echo === echoOn) return Promise.resolve(true);
+export function startMic(): Promise<boolean> {
+  if (stream && state === 'on') return Promise.resolve(true);
   if (pending) return pending;
-  if (stream) stopMic();
-  echoOn = echo;
   pending = open().finally(() => {
     pending = null;
   });
@@ -116,10 +110,10 @@ async function open(): Promise<boolean> {
   setState('asking');
   const gen = generation;
   try {
-    const ctx = audio();
+    let ctx = audio();
     setSession('play-and-record');
     const s = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: echoOn, noiseSuppression: false, autoGainControl: false }
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     });
     if (gen !== generation) {
       // L'écran a été quitté pendant la demande d'autorisation.
@@ -130,6 +124,10 @@ async function open(): Promise<boolean> {
     stream = s;
     // Appel, Siri, autre appli : le micro est coupé par le système.
     s.getAudioTracks().forEach((t) => (t.onended = () => stopMic()));
+    const st = (s.getAudioTracks()[0]?.getSettings?.() ?? {}) as MediaTrackSettings;
+    logEvent(`micro : piste ${st.sampleRate ?? '?'} Hz, écho ${st.echoCancellation ?? '?'}, contexte ${ctx.sampleRate} Hz`);
+    // Micro et son à des fréquences différentes : sur iOS, le son de l'appli se déforme. On repart d'un contexte neuf.
+    if (st.sampleRate && Math.abs(st.sampleRate - ctx.sampleRate) > 1) ctx = resetAudio(`micro à ${st.sampleRate} Hz`) ?? ctx;
     const src = ctx.createMediaStreamSource(s);
     // Niveau brut (bruit de fond), puis amplification : tout le reste écoute le signal amplifié.
     rawAn = ctx.createAnalyser();
@@ -172,7 +170,7 @@ async function open(): Promise<boolean> {
     levelTimer = window.setInterval(measureLevel, 100);
     sinkNode = sink;
     setState('on');
-    if (onsetListeners.size) void ensureOnsets();
+    if (onsetListeners.size) ensureOnsets();
     return true;
   } catch (e) {
     setSession('playback');
@@ -183,6 +181,7 @@ async function open(): Promise<boolean> {
 
 export function stopMic() {
   generation++;
+  const wasOn = !!stream;
   stream?.getTracks().forEach((t) => t.stop());
   nodes.forEach((n) => n.disconnect());
   onsetNode?.disconnect();
@@ -197,6 +196,11 @@ export function stopMic() {
   chordAn = monoAn = null;
   setSession('playback');
   if (state !== 'denied' && state !== 'unsupported') setState('off');
+  // iPad/iPhone : après le micro, le son peut rester abîmé ; un contexte neuf (sons gardés) repart propre.
+  if (wasOn)
+    setTimeout(() => {
+      if (!stream && !pending) resetAudio('micro coupé');
+    }, 250);
 }
 
 const monoBuf = new Float32Array(2048);
@@ -282,67 +286,34 @@ export function wavOf(data: Float32Array, sampleRate: number): Blob {
 
 // ---------------------------------------------------------------- Attaques (rythme)
 
-const WORKLET = (gate: number) => `const make = ${onsetDetector.toString()};
-class OnsetProcessor extends AudioWorkletProcessor {
-  constructor() { super(); this.d = make(sampleRate); this.gate = ${gate}; this.port.onmessage = (e) => { this.gate = e.data; }; }
-  process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (ch) { const t = this.d(ch, currentTime, this.gate); if (t >= 0) this.port.postMessage(t); }
-    return true;
-  }
-}
-registerProcessor('onsets', OnsetProcessor);`;
-
-async function loadWorklet(ctx: AudioContext): Promise<boolean> {
-  if (!ctx.audioWorklet) return false;
-  workletReady ??= (async () => {
-    const url = URL.createObjectURL(new Blob([WORKLET(level.gate)], { type: 'application/javascript' }));
-    try {
-      await ctx.audioWorklet.addModule(url);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  })();
-  return workletReady;
-}
-
-async function ensureOnsets() {
+/**
+ * Attaques détectées sur le fil du signal, par blocs de 128 échantillons.
+ * Pas d'AudioWorklet : sur iPad/iPhone, un AudioWorklet pendant l'écoute du micro déforme tout le son (WebKit, bugs 251091, 275801).
+ */
+function ensureOnsets() {
   if (onsetNode || !source || !sinkNode) return;
   const ctx = source.context as AudioContext;
   const emit = (t: number) => onsetListeners.forEach((l) => l(t));
-  if (await loadWorklet(ctx)) {
-    if (!source || !sinkNode || onsetNode) return; // micro coupé entre-temps
-    const node = new AudioWorkletNode(ctx, 'onsets');
-    node.port.postMessage(level.gate);
-    node.port.onmessage = (e) => emit(e.data as number);
-    source.connect(node);
-    node.connect(sinkNode);
-    onsetNode = node;
-  } else {
-    // Repli pour les navigateurs sans AudioWorklet.
-    const sp = ctx.createScriptProcessor(256, 1, 1);
-    const d = onsetDetector(ctx.sampleRate);
-    sp.onaudioprocess = (e) => {
-      const ch = e.inputBuffer.getChannelData(0);
-      const t0 = ctx.currentTime - 256 / ctx.sampleRate;
-      for (let i = 0; i < 256; i += 128) {
-        const t = d(ch.subarray(i, i + 128), t0 + i / ctx.sampleRate, level.gate);
-        if (t >= 0) emit(t);
-      }
-    };
-    source.connect(sp);
-    sp.connect(sinkNode);
-    onsetNode = sp;
-  }
+  const N = 1024;
+  const sp = ctx.createScriptProcessor(N, 1, 1);
+  const d = onsetDetector(ctx.sampleRate);
+  sp.onaudioprocess = (e) => {
+    const ch = e.inputBuffer.getChannelData(0);
+    const t0 = e.playbackTime - N / ctx.sampleRate;
+    for (let i = 0; i < N; i += 128) {
+      const t = d(ch.subarray(i, i + 128), t0 + i / ctx.sampleRate, level.gate);
+      if (t >= 0) emit(t);
+    }
+  };
+  source.connect(sp);
+  sp.connect(sinkNode);
+  onsetNode = sp;
 }
 
 /** Écoute les attaques jouées au piano (instants sur l'horloge audio). Renvoie la fonction d'arrêt. */
 export function listenOnsets(f: (t: number) => void): () => void {
   onsetListeners.add(f);
-  void ensureOnsets();
+  ensureOnsets();
   return () => {
     onsetListeners.delete(f);
     if (!onsetListeners.size && onsetNode) {

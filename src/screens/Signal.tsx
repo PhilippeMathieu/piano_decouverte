@@ -5,10 +5,10 @@ import { useState } from 'preact/hooks';
 import { getSettings, nextThing, totalStars } from '../core/progress';
 import { journal, logEvent } from '../core/journal';
 import { micLevel, recordRaw, startMic, useMicRelease, wavOf } from '../core/listen/mic';
-import { soundsReady } from '../core/audio/engine';
+import { audioInfo, soundsReady } from '../core/audio/engine';
 import { go } from '../ui/bits';
 
-function infos(what: string): string {
+export function infos(what: string): string {
   const s = getSettings();
   const n = nextThing();
   const lvl = micLevel();
@@ -24,11 +24,40 @@ function infos(what: string): string {
     `Écran : ${innerWidth} × ${innerHeight} (×${devicePixelRatio})`,
     `Écoute : ${s.listen === 'micro' ? 'micro' : 'sans micro'} · voix : ${s.voice ? 'oui' : 'non'} · sons chargés : ${soundsReady() ? 'oui' : 'non'}`,
     `Micro : bruit de fond ${db(lvl.floor)}, amplification ×${Math.round(lvl.gain)}, seuil ${db(lvl.gate)}`,
+    `Son : contexte ${audioInfo().rate} Hz, ${audioInfo().state}, latence ${audioInfo().latency} ms, session ${audioInfo().session}`,
     `Enfant : étape ${n ? n.step.id : 'toutes finies'}, ${totalStars()} étoiles`,
     '',
     '--- Journal (derniers événements) ---',
     ...journal().slice(-60)
   ].join('\n');
+}
+
+/**
+ * Envoie un signalement par le partage de l'iPad (Mail, Messages…), avec un son joint s'il y en a un.
+ * Sans partage possible : le texte est copié et renvoyé pour être affiché. null : envoi annulé.
+ */
+export async function shareReport(text: string, wav?: Blob | null): Promise<{ msg: string; shown?: string } | null> {
+  logEvent('signalement préparé');
+  const files = wav ? [new File([wav], 'micro-15s.wav', { type: 'audio/wav' })] : [];
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  try {
+    if (files.length && nav.canShare?.({ files })) {
+      await navigator.share({ title: 'Piano découverte : signalement', text, files });
+      return { msg: 'Envoyé, merci !' };
+    }
+    if (navigator.share) {
+      await navigator.share({ title: 'Piano découverte : signalement', text });
+      return { msg: wav ? 'Envoyé, merci ! (le son n’a pas pu être joint)' : 'Envoyé, merci !' };
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return null;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return { msg: 'Copié : colle-le dans un e-mail ou un message.', shown: text };
+  } catch {
+    return { msg: 'Sélectionne le texte ci-dessous et copie-le.', shown: text };
+  }
 }
 
 export function Signal() {
@@ -52,32 +81,10 @@ export function Signal() {
   };
 
   const send = async () => {
-    const text = infos(what);
-    logEvent('signalement préparé');
-    const files = wav ? [new File([wav], 'micro-15s.wav', { type: 'audio/wav' })] : [];
-    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-    try {
-      if (files.length && nav.canShare?.({ files })) {
-        await navigator.share({ title: 'Piano découverte : signalement', text, files });
-        setMsg('Envoyé, merci !');
-        return;
-      }
-      if (navigator.share) {
-        await navigator.share({ title: 'Piano découverte : signalement', text });
-        setMsg(wav ? 'Envoyé, merci ! (le son n’a pas pu être joint)' : 'Envoyé, merci !');
-        return;
-      }
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return;
-    }
-    // Sans partage : le texte à copier.
-    try {
-      await navigator.clipboard.writeText(text);
-      setMsg('Copié : colle-le dans un e-mail ou un message.');
-    } catch {
-      setMsg('Sélectionne le texte ci-dessous et copie-le.');
-    }
-    setShown(text);
+    const r = await shareReport(infos(what), wav);
+    if (!r) return;
+    setMsg(r.msg);
+    if (r.shown) setShown(r.shown);
   };
 
   return (

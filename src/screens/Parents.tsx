@@ -208,6 +208,9 @@ export function Parents() {
         <Backup />
 
         <div class="card links">
+          <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => go('#/test-son')}>
+            🔧 Test du son et du micro (2 min)
+          </button>
           <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => go('#/signaler')}>
             🛟 Signaler un problème
           </button>
