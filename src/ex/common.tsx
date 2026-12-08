@@ -44,7 +44,9 @@ export function Feedback({ fb }: { fb: { ok: boolean; msg: string } | null }) {
 /** Tirage au hasard, jamais deux fois de suite le même (clé = nom de la mémoire). */
 export function pick<T>(memo: Record<string, unknown>, key: string, pool: T[], same: (a: T, b: T) => boolean = (a, b) => a === b): T {
   const last = memo[key] as T | undefined;
-  const options = pool.length > 1 && last !== undefined ? pool.filter((x) => !same(x, last)) : pool;
+  const others = pool.length > 1 && last !== undefined ? pool.filter((x) => !same(x, last)) : pool;
+  // Toutes les questions possibles sont identiques (« Tape les noires » : un seul rythme) : on la repose.
+  const options = others.length ? others : pool;
   const v = options[Math.floor(Math.random() * options.length)];
   memo[key] = v;
   return v;
